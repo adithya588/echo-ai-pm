@@ -1,0 +1,45 @@
+{
+  "name": "sprint-analysis",
+  "description": "Runs the Sprint Analyst AI agent on current board data to produce health score, recommendations, and auto-detected risks.",
+  "start": { "type": "MANUAL" },
+  "nodes": [
+    {
+      "id": "intake",
+      "type": "FORM",
+      "label": "Board Data Intake",
+      "config": {
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "board_data": { "type": "string", "description": "JSON string of current tasks and risks" }
+          },
+          "required": ["board_data"]
+        }
+      }
+    },
+    {
+      "id": "analyze",
+      "type": "AGENT",
+      "label": "Sprint Analyst AI",
+      "config": {
+        "agent_name": "sprint-analyst",
+        "input_mapping": {
+          "prompt": {
+            "type": "expression",
+            "value": "intake.board_data"
+          }
+        }
+      }
+    },
+    {
+      "id": "end",
+      "type": "END",
+      "label": "Done"
+    }
+  ],
+  "edges": [
+    { "id": "e1", "source": "intake", "target": "analyze" },
+    { "id": "e2", "source": "analyze", "target": "end" }
+  ],
+  "visibility": "POD"
+}

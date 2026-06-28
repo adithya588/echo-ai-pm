@@ -1,0 +1,34 @@
+{
+  "name": "echo-frontend",
+  "title": "Echo AI PM",
+  "template": "lemma-vite",
+  "podId": "019f0329-95d9-72ef-8b05-8f5e8e873305",
+  "stylePreset": "soft",
+  "preferredStylePresets": [
+    "neobrutal",
+    "editorial",
+    "soft",
+    "terminal"
+  ],
+  "runtime": {
+    "apiUrl": "https://api.lemma.work",
+    "authUrl": "https://lemma.work/auth",
+    "appBasePath": "/"
+  },
+  "legacyInitHints": {
+    "navigation": "sidebar",
+    "agentName": null,
+    "chatMode": "right-sidebar",
+    "members": false,
+    "search": null,
+    "themeToggle": true
+  },
+  "aiEditingContract": {
+    "primaryInstruction": "Build the app as a native React app. Replace sample feature routes and data with the real operator workflow.",
+    "avoid": [
+      "Do not preserve sample dashboard/tasks/users/chats/apps pages unless they match the workflow.",
+      "Do not add registry blocks or generated registry structure.",
+      "Do not make a landing page; the first screen should start with work."
+    ]
+  }
+}
