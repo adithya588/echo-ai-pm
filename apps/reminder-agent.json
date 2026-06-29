@@ -7,7 +7,7 @@
   "permissions": {
     "grants": [
       { "resource_name": "tasks", "resource_type": "datastore_table", "permission_ids": ["datastore.record.read", "datastore.table.read"] },
-      { "resource_name": "reminders", "resource_type": "datastore_table", "permission_ids": ["datastore.record.read", "datastore.record.create", "datastore.table.read"] }
+      { "resource_name": "reminders", "resource_type": "datastore_table", "permission_ids": ["datastore.record.read", "datastore.record.write", "datastore.table.read"] }
     ]
   }
 }

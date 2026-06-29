@@ -117,7 +117,6 @@ function AIInsightsPanel({ tasks, risks }: { tasks: Task[]; risks: Risk[] }) {
   const { run: activeRun } = useWorkflowRun({
     client: lemmaClient,
     runId: activeRunId ?? '',
-    enabled: !!activeRunId,
   })
 
   const addLog = (msg: string) => {
