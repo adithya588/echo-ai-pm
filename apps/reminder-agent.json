@@ -1,0 +1,13 @@
+{
+  "name": "reminder-agent",
+  "description": "Scans overdue and due-today tasks and generates reminder messages for assignees.",
+  "instruction": "You are the Reminder Agent. You receive a list of tasks that are overdue or due today. For each task, generate a short, friendly reminder message for the assignee. Return ONLY a JSON array: [{\"task_id\": \"...\", \"owner\": \"...\", \"message\": \"...\"}]",
+  "toolsets": ["POD"],
+  "visibility": "POD",
+  "permissions": {
+    "grants": [
+      { "resource_name": "tasks", "resource_type": "datastore_table", "permission_ids": ["datastore.record.read", "datastore.table.read"] },
+      { "resource_name": "reminders", "resource_type": "datastore_table", "permission_ids": ["datastore.record.read", "datastore.record.create", "datastore.table.read"] }
+    ]
+  }
+}

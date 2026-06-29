@@ -1,0 +1,36 @@
+{
+  "name": "reminder-check",
+  "description": "Finds overdue tasks and runs Reminder Agent to generate messages.",
+  "start": { "type": "MANUAL" },
+  "nodes": [
+    {
+      "id": "intake",
+      "type": "FORM",
+      "label": "Trigger",
+      "config": {
+        "input_schema": {
+          "type": "object",
+          "properties": { "overdue_tasks": { "type": "string" } },
+          "required": ["overdue_tasks"]
+        }
+      }
+    },
+    {
+      "id": "remind",
+      "type": "AGENT",
+      "label": "Reminder Agent",
+      "config": {
+        "agent_name": "reminder-agent",
+        "input_mapping": {
+          "prompt": { "type": "expression", "value": "intake.overdue_tasks" }
+        }
+      }
+    },
+    { "id": "end", "type": "END", "label": "Done" }
+  ],
+  "edges": [
+    { "id": "e1", "source": "intake", "target": "remind" },
+    { "id": "e2", "source": "remind", "target": "end" }
+  ],
+  "visibility": "POD"
+}

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useCallback } from 'react'
 import {
   useLiveRecords,
   useUpdateRecord,
@@ -107,15 +107,49 @@ function AIInsightsPanel({ tasks, risks }: { tasks: Task[]; risks: Risk[] }) {
   const [analyzing, setAnalyzing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [agentLog, setAgentLog] = useState<string[]>([])
+  const [activeRunId, setActiveRunId] = useState<string | null>(null)
 
   const { start, isStarting } = useWorkflowStart({
     client: lemmaClient,
     workflowName: 'sprint-analysis',
   })
 
+  const { run: activeRun } = useWorkflowRun({
+    client: lemmaClient,
+    runId: activeRunId ?? '',
+    enabled: !!activeRunId,
+  })
+
   const addLog = (msg: string) => {
     setAgentLog(prev => [...prev.slice(-4), `${new Date().toLocaleTimeString()} · ${msg}`])
   }
+
+  useEffect(() => {
+    if (!activeRun) return
+    const st = String(activeRun.status || '').toUpperCase()
+    if (st === 'COMPLETED') {
+      const answer = (activeRun as any)?.execution_context?.analyze?.answer
+      if (answer) {
+        const parsed = parseJSON(answer)
+        if (parsed) {
+          setAnalysis(parsed)
+          addLog(`✅ Analysis complete — Health Score: ${parsed.health_score}/100`)
+        } else {
+          setError('Could not parse agent response')
+          addLog('❌ Parse failed')
+        }
+      } else {
+        setError('Agent returned no analysis')
+      }
+      setAnalyzing(false)
+      setActiveRunId(null)
+    } else if (st === 'FAILED' || st === 'CANCELLED') {
+      setError(`Agent execution ${st.toLowerCase()}`)
+      addLog('❌ Analysis failed')
+      setAnalyzing(false)
+      setActiveRunId(null)
+    }
+  }, [activeRun])
 
   const runAnalysis = async () => {
     if (tasks.length === 0) return
@@ -140,47 +174,12 @@ function AIInsightsPanel({ tasks, risks }: { tasks: Task[]; risks: Risk[] }) {
 
       addLog('🧠 Sending to AI for analysis...')
       const run = await start({ board_data: boardData })
-      const runId = run?.id
-
-      if (!runId) throw new Error('No run ID returned')
-
+      if (!run?.id) throw new Error('No run ID returned')
+      setActiveRunId(run.id)
       addLog('⚙️ Agent is thinking...')
-
-      // Poll for completion — case-insensitive status check
-      let attempts = 0
-      let completed = false
-      while (attempts < 40) {
-        await new Promise(r => setTimeout(r, 2000))
-        const full: any = await lemmaClient.workflows.runs.get(runId)
-        const st = String(full.status || '').toUpperCase()
-        if (st === 'COMPLETED') {
-          const answer = full?.execution_context?.analyze?.answer
-          if (answer) {
-            const parsed = parseJSON(answer)
-            if (parsed) {
-              setAnalysis(parsed)
-              addLog(`✅ Analysis complete — Health Score: ${parsed.health_score}/100`)
-              completed = true
-            } else {
-              throw new Error('Could not parse agent response')
-            }
-          } else {
-            throw new Error('Agent returned no analysis')
-          }
-          break
-        } else if (st === 'FAILED' || st === 'CANCELLED') {
-          throw new Error(`Agent execution ${st.toLowerCase()}`)
-        }
-        attempts++
-        if (attempts % 4 === 0) addLog('⚙️ Still analyzing...')
-      }
-      if (!completed && attempts >= 40) {
-        throw new Error('Analysis timed out — please try again')
-      }
     } catch (e: any) {
       setError(e?.message || String(e))
-      addLog('❌ Analysis failed')
-    } finally {
+      addLog('❌ Failed to start analysis')
       setAnalyzing(false)
     }
   }
@@ -194,7 +193,7 @@ function AIInsightsPanel({ tasks, risks }: { tasks: Task[]; risks: Risk[] }) {
         </div>
         <div className="ai-header-actions" style={{ display: 'flex', gap: '8px' }}>
           {analysis && (
-            <button className="btn-dismiss" onClick={() => { setAnalysis(null); setAgentLog([]); }}>
+            <button className="btn-dismiss" onClick={() => { setAnalysis(null); setAgentLog([]) }}>
               Dismiss
             </button>
           )}
@@ -208,7 +207,6 @@ function AIInsightsPanel({ tasks, risks }: { tasks: Task[]; risks: Risk[] }) {
         </div>
       </div>
 
-      {/* Agent Activity Log */}
       {agentLog.length > 0 && (
         <div className="agent-log">
           {agentLog.map((log, i) => (
@@ -221,7 +219,6 @@ function AIInsightsPanel({ tasks, risks }: { tasks: Task[]; risks: Risk[] }) {
 
       {analysis && (
         <div className="analysis-grid">
-          {/* Health Score */}
           <div className="insight-card health-card">
             <div className="health-ring" style={{ '--health-color': healthColor(analysis.health_score), '--health-pct': `${analysis.health_score}%` } as any}>
               <div className="health-score">{analysis.health_score}</div>
@@ -230,7 +227,6 @@ function AIInsightsPanel({ tasks, risks }: { tasks: Task[]; risks: Risk[] }) {
             <p className="health-summary">{analysis.summary}</p>
           </div>
 
-          {/* Team Workload */}
           <div className="insight-card">
             <h4>👥 Team Workload</h4>
             <div className="workload-list">
@@ -248,7 +244,6 @@ function AIInsightsPanel({ tasks, risks }: { tasks: Task[]; risks: Risk[] }) {
             </div>
           </div>
 
-          {/* Recommendations */}
           <div className="insight-card recommendations-card">
             <h4>💡 AI Recommendations</h4>
             <div className="rec-list">
@@ -264,7 +259,6 @@ function AIInsightsPanel({ tasks, risks }: { tasks: Task[]; risks: Risk[] }) {
             </div>
           </div>
 
-          {/* Bottlenecks + Auto Risks */}
           <div className="insight-card bottlenecks-card">
             <h4>🚧 Bottlenecks & Auto-Detected Risks</h4>
             {analysis.bottlenecks.length > 0 && (
@@ -380,6 +374,7 @@ const BOARD_COLS: { keys: Task['status'][]; label: string; accent: string }[] = 
   { keys: ['approved'], label: 'To Do', accent: '#3b82f6' },
   { keys: ['in_progress'], label: 'In Progress', accent: '#8b5cf6' },
   { keys: ['done'], label: 'Done', accent: '#10b981' },
+  { keys: ['rejected'], label: 'Rejected', accent: '#6b7280' },
 ]
 
 function SprintBoard({ tasks }: { tasks: Task[] }) {
@@ -418,11 +413,22 @@ function NewMeetingForm({ onStarted }: { onStarted: () => void }) {
     client: lemmaClient, workflowName: 'task-approval',
   })
 
+  const { create: createMeeting } = useCreateRecord({
+    client: lemmaClient,
+    tableName: 'meetings',
+  })
+
   const handleSubmit = async () => {
     if (!title.trim() || !transcript.trim()) return
     setErr(null)
     setMsg('🤖 Extractor Agent is reading your transcript…')
     try {
+      await createMeeting({
+        title: title.trim(),
+        transcript: transcript.trim(),
+        status: 'processing',
+        created_at: new Date().toISOString(),
+      })
       await start({ meeting_title: title, transcript })
       setMsg('✅ AI extraction started! Approval card will appear in ~30s.')
       setTitle('')
@@ -463,23 +469,43 @@ function ApprovalCard({ pending, onResolved }: { pending: PendingRun; onResolved
     if (!pending.parsed) return
     setActionErr(null)
     try {
+      await resume({ approved: true }, { runId: pending.runId, nodeId: 'approval' })
+
       const ids: string[] = []
       for (const t of pending.parsed.tasks) {
-        const r = await createTask({ title: t.title, owner: t.owner ?? undefined, deadline: t.deadline ?? undefined, sprint: t.sprint ?? undefined, confidence: t.confidence, status: t.status })
+        const r = await createTask({
+          title: t.title,
+          owner: t.owner ?? undefined,
+          deadline: t.deadline ?? undefined,
+          sprint: t.sprint ?? undefined,
+          confidence: typeof t.confidence === 'number' && t.confidence <= 1
+            ? t.confidence
+            : (t.confidence ?? 0) / 100,
+          status: t.status,
+        })
         ids.push(r?.id ?? '')
       }
       for (const r of pending.parsed.risks) {
-        await createRisk({ description: r.description, severity: r.severity, task_id: r.task_index !== null ? ids[r.task_index] : undefined, resolved: false })
+        const taskId = r.task_index !== null && ids[r.task_index]
+          ? ids[r.task_index]
+          : undefined
+        await createRisk({
+          description: r.description,
+          severity: r.severity,
+          task_id: taskId,
+          resolved: false,
+        })
       }
-      try { await resume({ approved: true }, { runId: pending.runId, nodeId: 'approval' }) } catch {}
       onResolved()
-    } catch (e: any) { setActionErr(e?.message || String(e)) }
+    } catch (e: any) {
+      setActionErr(e?.message || String(e))
+    }
   }
 
   const handleReject = async () => {
     setActionErr(null)
     try {
-      try { await resume({ approved: false }, { runId: pending.runId, nodeId: 'approval' }) } catch {}
+      await resume({ approved: false }, { runId: pending.runId, nodeId: 'approval' })
       onResolved()
     } catch (e: any) { setActionErr(e?.message || String(e)) }
   }
@@ -532,7 +558,7 @@ function PendingApprovals({ refreshKey }: { refreshKey: number }) {
 
   const processingCount = runs.filter(r => String(r.status || '').toUpperCase() === 'RUNNING').length
 
-  const loadDetails = async () => {
+  const loadDetails = useCallback(async () => {
     setDetailsLoading(true)
     const waitingRuns = runs.filter(r => {
       const st = String(r.status || '').toUpperCase()
@@ -551,15 +577,9 @@ function PendingApprovals({ refreshKey }: { refreshKey: number }) {
     }
     setPendingRuns(loaded)
     setDetailsLoading(false)
-  }
+  }, [runs])
 
-  // Auto-refresh every 5 seconds to catch new runs
-  useEffect(() => {
-    const interval = setInterval(() => { refresh() }, 5000)
-    return () => clearInterval(interval)
-  }, [refresh])
-
-  useEffect(() => { if (!isLoading) loadDetails() }, [isLoading, runs.length, refreshKey])
+  useEffect(() => { if (!isLoading) loadDetails() }, [isLoading, runs.length, refreshKey, loadDetails])
 
   return (
     <div className="panel">
@@ -591,7 +611,7 @@ function PendingApprovals({ refreshKey }: { refreshKey: number }) {
 function RiskCard({ risk, tasks }: { risk: Risk; tasks: Task[] }) {
   const { update, isSubmitting } = useUpdateRecord<Risk>({ client: lemmaClient, tableName: 'risks', recordId: risk.id })
   const linked = risk.task_id ? tasks.find(t => t.id === risk.task_id) : null
-  const time = risk.created_at ? new Date(risk.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : null;
+  const time = risk.created_at ? new Date(risk.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : null
 
   return (
     <div className={`risk-card sev-${risk.severity}`}>
@@ -621,6 +641,55 @@ function RisksPanel({ tasks }: { tasks: Task[] }) {
         ? <div className="panel-empty">🌟 No active risks</div>
         : <div className="risks-list">{active.map(r => <RiskCard key={r.id} risk={r} tasks={tasks} />)}</div>
       }
+    </div>
+  )
+}
+
+// ─── Reminders Panel ─────────────────────────────────────────────────────────
+
+function RemindersPanel({ tasks }: { tasks: Task[] }) {
+  const { start, isStarting } = useWorkflowStart({
+    client: lemmaClient,
+    workflowName: 'reminder-check',
+  })
+  const [msg, setMsg] = useState<string | null>(null)
+
+  const overdueTasks = tasks.filter(t => isOverdue(t.deadline, t.status))
+
+  const runReminders = async () => {
+    if (overdueTasks.length === 0) return
+    try {
+      await start({
+        overdue_tasks: JSON.stringify(overdueTasks.map(t => ({
+          id: t.id, title: t.title, owner: t.owner, deadline: t.deadline,
+        }))),
+      })
+      setMsg(`✅ Reminder Agent notified for ${overdueTasks.length} overdue task${overdueTasks.length > 1 ? 's' : ''}`)
+    } catch (e: any) {
+      setMsg(`❌ ${e?.message}`)
+    }
+  }
+
+  return (
+    <div className="panel">
+      <div className="panel-header">
+        <span className="panel-icon">🔔</span>
+        <h3>Reminders</h3>
+        {overdueTasks.length > 0 && <span className="badge-count danger">{overdueTasks.length}</span>}
+      </div>
+      <div className="panel-empty">
+        {overdueTasks.length === 0
+          ? '🌟 No overdue tasks'
+          : `${overdueTasks.length} task${overdueTasks.length > 1 ? 's' : ''} overdue`}
+      </div>
+      <button
+        className="btn-extract"
+        disabled={isStarting || overdueTasks.length === 0}
+        onClick={runReminders}
+      >
+        {isStarting ? <><span className="spinner" /> Sending reminders…</> : '🔔 Send Reminders'}
+      </button>
+      {msg && <div className="msg-info">{msg}</div>}
     </div>
   )
 }
@@ -657,6 +726,7 @@ export default function App() {
         <aside className="sidebar">
           <NewMeetingForm onStarted={() => setRefreshKey(k => k + 1)} />
           <PendingApprovals refreshKey={refreshKey} />
+          <RemindersPanel tasks={tasks} />
           <RisksPanel tasks={tasks} />
         </aside>
 
